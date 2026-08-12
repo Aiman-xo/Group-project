@@ -15,6 +15,20 @@ load_dotenv()
 
 
 class GoogleAdsService:
+
+    FORMAT_ALIASES = {
+        "text": "text",
+        "text_ad": "text",
+        "search": "text",
+        "video": "video",
+        "video_ad": "video",
+        "youtube": "video",
+        "image": "image",
+        "image_ad": "image",
+        "display": "image",
+        "banner": "image",
+    }
+
     def __init__(self):
         self.serp_api_key = os.getenv("SERP_API_KEY", "")
         self.agent = GoogleAdsAgent()
@@ -42,6 +56,17 @@ class GoogleAdsService:
             return datetime.utcfromtimestamp(int(ts)).strftime("%Y-%m-%d")
         except (ValueError, TypeError):
             return str(ts)
+
+    def _normalize_format(self, raw_format: str) -> str:
+        """
+        Normalizes SerpApi's raw format/creative_format string into exactly
+        "text" | "video" | "image" | "unknown".
+        """
+        if not raw_format:
+            return "unknown"
+
+        key = str(raw_format).strip().lower()
+        return self.FORMAT_ALIASES.get(key, "unknown")
 
     def _analyze_rendering_strategy(self, item: dict, ad_url: Optional[str], ad_format: str) -> dict:
         """
@@ -104,7 +129,8 @@ class GoogleAdsService:
             parsed_ads = []
 
             for idx, item in enumerate(ads_data):
-                ad_format = item.get("creative_format") or item.get("format") or "unknown"
+                raw_format = item.get("creative_format") or item.get("format") or "unknown"
+                ad_format = self._normalize_format(raw_format)
                 advertiser_id = item.get("advertiser_id")
                 creative_id = str(item.get("ad_creative_id") or item.get("ad_id") or item.get("creative_id") or f"ad_{idx+1}")
 
@@ -113,7 +139,7 @@ class GoogleAdsService:
                 if not ad_url and advertiser_id and creative_id and not creative_id.startswith("ad_"):
                     ad_url = f"https://adstransparency.google.com/advertiser/{advertiser_id}/creative/{creative_id}"
 
-                headline = item.get("snippet") or item.get("title") or f"{ad_format.upper()} ad campaign by {clean_term}"
+                headline = item.get("snippet") or item.get("title") or None
 
                 # Calculate render specs for React frontend
                 render_specs = self._analyze_rendering_strategy(item, ad_url, ad_format)
