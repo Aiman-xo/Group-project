@@ -10,6 +10,7 @@ from app.routes.competitor_routes import router as competitor_router
 from app.routes.instagram_routes import router as instagram_router
 from app.routes.instagram_compitetors_routes import router as instagram_competitor_router
 from app.routes.google_ads_routes import router as google_ads_routes
+from app.routes.dashboard_routes import router as dashboard_routes
 # Rate Limiting
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
@@ -56,4 +57,5 @@ app.include_router(competitor_router,prefix="/api/v1",)
 app.include_router(instagram_router, prefix="/api/v1")
 app.include_router(instagram_competitor_router,prefix="/api/v1")
 app.include_router(google_ads_routes,prefix="/api/v1")
+app.include_router(dashboard_routes,prefix="/api/v1")
 
