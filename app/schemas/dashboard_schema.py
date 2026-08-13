@@ -23,3 +23,14 @@ class CompetitorActivityResponse(BaseModel):
     """What GET /dashboard/competitor-activity actually returns."""
     range: str
     series: List[CompetitorActivitySeries]
+
+class InstagramEngagementSummary(BaseModel):
+    our_engagement_rate: Optional[float] = None
+    competitor_average: Optional[float] = None
+    difference: Optional[float] = None
+
+
+class DashboardSummaryResponse(BaseModel):
+    total_competitors_tracked: int
+    total_reports_generated: int
+    instagram_engagement: InstagramEngagementSummary

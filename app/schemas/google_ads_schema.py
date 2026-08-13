@@ -16,7 +16,7 @@ class GoogleAdItem(BaseModel):
     ad_url: HttpUrl | None = None
     media_url: Optional[str] = None
     youtube_id: Optional[str] = None
-    headline_or_body: Optional[str] = None
+   
     headline_or_body: str | None = None
 
     # UI / Render Hints (Flattened for easy React consumption)
