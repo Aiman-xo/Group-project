@@ -23,3 +23,20 @@ class CompetitorActivityResponse(BaseModel):
     """What GET /dashboard/competitor-activity actually returns."""
     range: str
     series: List[CompetitorActivitySeries]
+
+# Competitor Snapshot
+
+class CompetitorSnapshotItem(BaseModel):
+    """One competitor card in the snapshot section."""
+    competitor_id: UUID
+    competitor_name: str
+    initials: str
+    last_updated: Optional[datetime] = None
+    competitor_website: Optional[str] = None
+    competitor_industry: Optional[str] = None
+    digest_lines: List[str]
+ 
+ 
+class CompetitorSnapshotResponse(BaseModel):
+    """What GET /dashboard/competitor-snapshot actually returns."""
+    competitors: List[CompetitorSnapshotItem]
