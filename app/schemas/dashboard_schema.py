@@ -24,6 +24,22 @@ class CompetitorActivityResponse(BaseModel):
     range: str
     series: List[CompetitorActivitySeries]
 
+# Competitor Snapshot
+
+class CompetitorSnapshotItem(BaseModel):
+    """One competitor card in the snapshot section."""
+    competitor_id: UUID
+    competitor_name: str
+    initials: str
+    last_updated: Optional[datetime] = None
+    competitor_website: Optional[str] = None
+    competitor_industry: Optional[str] = None
+    digest_lines: List[str]
+ 
+ 
+class CompetitorSnapshotResponse(BaseModel):
+    """What GET /dashboard/competitor-snapshot actually returns."""
+    competitors: List[CompetitorSnapshotItem]
 class InstagramEngagementSummary(BaseModel):
     our_engagement_rate: Optional[float] = None
     competitor_average: Optional[float] = None
@@ -33,4 +49,5 @@ class InstagramEngagementSummary(BaseModel):
 class DashboardSummaryResponse(BaseModel):
     total_competitors_tracked: int
     total_reports_generated: int
+    recommendations_count : int
     instagram_engagement: InstagramEngagementSummary

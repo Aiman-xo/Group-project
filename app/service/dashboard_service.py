@@ -10,7 +10,8 @@ No new model. No storage — recalculated live on every call.
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import List
+from typing import List,Optional
+import json
 from sqlalchemy import func
 
 from sqlalchemy.orm import Session
@@ -153,6 +154,257 @@ def get_competitor_activity_series(
     return CompetitorActivityResponse(range=range, series=series_list)
 
 
+
+# ==========================================================================================================================================
+# ==========================================================================================================================================
+
+from app.models.competitor_model import (
+    Competitor,
+    InstagramCompetitorProfile,
+)
+from app.models.competetor_analyser import (
+    CompetetorAnalyser,
+    CompetitorComparison,
+)
+
+
+
+PLACEHOLDER_FRAGMENTS = [
+    "no community insights found",
+    "no negative themes found",
+    "no positive themes found",
+    "no further details",
+    "not provided",
+    "n/a",
+]
+ 
+def _is_placeholder(text: str) -> bool:
+    lowered = text.lower().strip()
+    return any(fragment in lowered for fragment in PLACEHOLDER_FRAGMENTS)
+ 
+ 
+# ---------------------------------------------------------------------
+# Helpers — safe extraction from JSONB string fields
+# ---------------------------------------------------------------------
+ 
+def _parse_json_field(value) -> Optional[dict | list]:
+    """
+    CompetitorComparison JSONB fields are stored as JSON strings.
+    Safely parses them — returns None if missing, empty, or invalid.
+    """
+    if not value:
+        return None
+    try:
+        if isinstance(value, str):
+            return json.loads(value)
+        return value  # already parsed by SQLAlchemy (plain dict/list)
+    except (json.JSONDecodeError, TypeError):
+        return None
+ 
+ 
+def _initials(name: str) -> str:
+    """'HubSpot' → 'HS', 'Happiest Minds' → 'HM'"""
+    words = name.strip().split()
+    if len(words) == 1:
+        return name[:2].upper()
+    return (words[0][0] + words[1][0]).upper()
+ 
+ 
+def _truncate(text: str, max_chars: int = 100) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + "..."
+ 
+ 
+# ---------------------------------------------------------------------
+# Digest line builders — each returns a string or None
+# ---------------------------------------------------------------------
+ 
+def _line_instagram(ig) -> Optional[str]:
+    if not ig:
+        return None
+    followers = ig.followers_count
+    rate = ig.engagement_rate
+    if followers and rate:
+        return f"{followers:,} followers, {rate}% engagement rate"
+    if followers:
+        return f"{followers:,} followers on Instagram"
+    return None
+ 
+ 
+def _line_positioning(comparison) -> Optional[str]:
+    if not comparison:
+        return None
+    data = _parse_json_field(comparison.narrative_gap_analysis)
+    if not data:
+        return None
+    tone = data.get("tone_and_positioning_difference")
+    if tone and isinstance(tone, str) and len(tone) > 10 and not _is_placeholder(tone):
+        return _truncate(tone)
+    return None
+ 
+ 
+def _line_competitor_offers(comparison) -> Optional[str]:
+    if not comparison:
+        return None
+    data = _parse_json_field(comparison.positioning_gap)
+    if not data:
+        return None
+    offers = data.get("competitor_has_we_dont", [])
+    if offers and len(offers) > 0:
+        shown = [o for o in offers[:2] if not _is_placeholder(o)]
+        if shown:
+            return "Offers: " + ", ".join(shown)
+    return None
+ 
+ 
+def _line_trajectory(comparison) -> Optional[str]:
+    if not comparison:
+        return None
+    data = _parse_json_field(comparison.trajectory)
+    if not data or not isinstance(data, list) or len(data) == 0:
+        return None
+    signal = data[0].get("signal")
+    if signal and isinstance(signal, str) and not _is_placeholder(signal):
+        return f"Latest signal: {signal}"
+    return None
+ 
+ 
+def _line_summary(analyser) -> Optional[str]:
+    if not analyser:
+        return None
+    text = analyser.summary_text
+    if text and len(text) > 10 and not _is_placeholder(text):
+        return _truncate(text)
+    return None
+ 
+ 
+def _line_negative_theme(analyser) -> Optional[str]:
+    if not analyser:
+        return None
+    themes = analyser.negative_themes or []
+    valid = [t for t in themes if not _is_placeholder(t)]
+    if valid:
+        return f"Known concern: {valid[0]}"
+    return None
+ 
+ 
+def _line_community(analyser) -> Optional[str]:
+    if not analyser:
+        return None
+    insights = analyser.community_insights or []
+    valid = [i for i in insights if not _is_placeholder(i)]
+    if valid:
+        return _truncate(valid[0])
+    return None
+ 
+# ---------------------------------------------------------------------
+# Priority chain — pick first 3 non-None lines
+# ---------------------------------------------------------------------
+ 
+def _build_digest_lines(ig, analyser, comparison) -> List[str]:
+    candidates = [
+        # 1. Summary first — most informative single line about who they are
+        _line_summary(analyser),
+
+        # 2. Instagram engagement — how active/popular they are socially
+        _line_instagram(ig),
+
+        # 3. Positioning tone — how they differ from you
+        _line_positioning(comparison),
+
+        # 4. What they offer that you don't
+        _line_competitor_offers(comparison),
+
+        # 5. Latest movement signal
+        _line_trajectory(comparison),
+
+        # 6. Community chatter
+        _line_community(analyser),
+
+        # 7. Known negative — always useful competitive intel
+        _line_negative_theme(analyser),
+    ]
+    return [line for line in candidates if line][:3]
+ 
+ 
+# ---------------------------------------------------------------------
+# Main entry point — called from the dashboard route
+# ---------------------------------------------------------------------
+ 
+def get_competitor_snapshot(db: Session) -> List[dict]:
+    """
+    3 queries total regardless of competitor count.
+    Fetches all latest rows upfront, builds digest in memory.
+    """
+    competitors = db.query(Competitor).filter_by(is_active=True).all()
+    if not competitors:
+        return []
+
+    competitor_ids = [c.id for c in competitors]
+
+    # 3 bulk queries — one per source table, all competitors at once
+    ig_rows = (
+        db.query(InstagramCompetitorProfile)
+        .filter(
+            InstagramCompetitorProfile.competitor_id.in_(competitor_ids),
+            InstagramCompetitorProfile.is_latest == True,
+        )
+        .all()
+    )
+    analyser_rows = (
+        db.query(CompetetorAnalyser)
+        .filter(
+            CompetetorAnalyser.competitor_id.in_(competitor_ids),
+            CompetetorAnalyser.is_latest == True,
+        )
+        .all()
+    )
+    comparison_rows = (
+        db.query(CompetitorComparison)
+        .filter(
+            CompetitorComparison.competitor_id.in_(competitor_ids),
+            CompetitorComparison.is_latest == True,
+
+            ).all()
+    )
+    # Index by competitor_id for O(1) lookup — no more queries inside the loop
+    ig_map = {r.competitor_id: r for r in ig_rows}
+    analyser_map = {r.competitor_id: r for r in analyser_rows}
+    comparison_map = {r.competitor_id: r for r in comparison_rows}
+
+    snapshots = []
+    for competitor in competitors:
+        ig = ig_map.get(competitor.id)
+        analyser = analyser_map.get(competitor.id)
+        comparison = comparison_map.get(competitor.id)
+
+        digest_lines = _build_digest_lines(ig, analyser, comparison)
+
+        timestamps = [
+            t for t in [
+                ig.last_analyzed_at if ig else None,
+                analyser.updated_at if analyser else None,
+                comparison.updated_at if comparison else None,
+            ] if t is not None
+        ]
+        last_updated = max(timestamps) if timestamps else None
+
+        snapshots.append({
+            "competitor_id": competitor.id,
+            "competitor_name": competitor.company_name,
+            "competitor_website":competitor.website_url,
+            "competitor_industry":competitor.industry,
+            "initials": _initials(competitor.company_name),
+            "last_updated": last_updated,
+            "digest_lines": digest_lines,
+        })
+
+    return snapshots
+
+
+#==================================================================================================================================================
+ 
 def get_dashboard_summary(
     db: Session,
 ):
@@ -334,3 +586,4 @@ def get_dashboard_summary(
             ),
         },
     }
+

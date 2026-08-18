@@ -7,10 +7,10 @@ from app.models.competitor_model import Competitor
 from app.models.competetor_analyser import (
     CompetitorComparison,
 )
-from app.models.instagram_comparison_report import (
+from app.models.competetor_analyser import (
     InstagramComparisonReport,
 )
-from app.models.google_ads_comparison_report import (
+from app.models.competetor_analyser import (
     GoogleAdsComparisonReport,
 )
 
