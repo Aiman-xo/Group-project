@@ -5,6 +5,9 @@ from app.schemas.dashboard_schema import CompetitorActivityResponse,CompetitorSn
 from app.service.dashboard_service import get_competitor_activity_series,get_competitor_snapshot
 from app.core.multitenancy import get_authorized_tenant_db,get_current_company 
 from app.models.company_model import Company
+from app.schemas.dashboard_schema import CompetitorActivityResponse,DashboardSummaryResponse
+from app.service.dashboard_service import get_competitor_activity_series,get_dashboard_summary
+from app.core.multitenancy import get_authorized_tenant_db
 
 router = APIRouter(
     prefix="/dashboard",
@@ -22,3 +25,13 @@ def get_competitor_snapshot_data(
 ):
     snapshots = get_competitor_snapshot(db=db)
     return CompetitorSnapshotResponse(competitors=snapshots)
+@router.get(
+    "/summary",
+    response_model=DashboardSummaryResponse
+)
+def get_dashboard_summary_data(
+    db: Session = Depends(get_authorized_tenant_db),
+):
+    return get_dashboard_summary(
+        db=db
+    )

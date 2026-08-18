@@ -12,15 +12,18 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import List,Optional
 import json
+from sqlalchemy import func
 
 from sqlalchemy.orm import Session
 
 from app.models.competitor_model import (
     Competitor,
-    InstagramCompetitorProfile,
+    InstagramCompetitorProfile
     )
-
-from app.models.competetor_analyser import GoogleAdsComparisonReport
+from app.models.company_model import (
+    InstagramAnalysis,
+)
+from app.models.competetor_analyser import GoogleAdsComparisonReport,CompetitorComparison,InstagramComparisonReport
 from app.schemas.dashboard_schema import (
     ActivityPoint,
     CompetitorActivitySeries,
@@ -362,10 +365,9 @@ def get_competitor_snapshot(db: Session) -> List[dict]:
         .filter(
             CompetitorComparison.competitor_id.in_(competitor_ids),
             CompetitorComparison.is_latest == True,
-        )
-        .all()
-    )
 
+            ).all()
+    )
     # Index by competitor_id for O(1) lookup — no more queries inside the loop
     ig_map = {r.competitor_id: r for r in ig_rows}
     analyser_map = {r.competitor_id: r for r in analyser_rows}
@@ -399,4 +401,189 @@ def get_competitor_snapshot(db: Session) -> List[dict]:
         })
 
     return snapshots
+
+
+#==================================================================================================================================================
  
+def get_dashboard_summary(
+    db: Session,
+):
+
+    # 1. TOTAL COMPETITORS TRACKED 
+
+    total_competitors = (
+        db.query(func.count(Competitor.id))
+        .filter(
+            Competitor.is_active == True
+        )
+        .scalar()
+        or 0
+    )
+
+    # ==========================================================
+    # 2. TOTAL REPORTS GENERATED
+
+    competitor_reports = (
+        db.query(func.count(CompetitorComparison.id))
+        .filter(
+            CompetitorComparison.is_latest == True
+        )
+        .scalar()
+        or 0
+    )
+
+    instagram_reports = (
+        db.query(func.count(InstagramComparisonReport.id))
+        .filter(
+            InstagramComparisonReport.is_latest == True
+        )
+        .scalar()
+        or 0
+    )
+
+    google_ads_reports = (
+        db.query(func.count(GoogleAdsComparisonReport.id))
+        .filter(
+            GoogleAdsComparisonReport.is_latest == True
+        )
+        .scalar()
+        or 0
+    )
+
+    total_reports_generated = (
+        competitor_reports
+        + instagram_reports
+        + google_ads_reports
+    )
+
+    # 3. INSTAGRAM ENGAGEMENT  
+
+    # Our company's Instagram engagement
+    our_engagement = (
+        db.query(
+            func.avg(InstagramAnalysis.engagement_rate)
+        )
+        .filter(
+            InstagramAnalysis.is_latest == True,
+            InstagramAnalysis.engagement_rate.isnot(None),
+        )
+        .scalar()
+    )
+
+    # Average competitor Instagram engagement
+    competitor_average_engagement = (
+        db.query(
+            func.avg(
+                InstagramCompetitorProfile.engagement_rate
+            )
+        )
+        .join(
+        Competitor,
+        Competitor.id == InstagramCompetitorProfile.competitor_id
+        )
+        .filter(
+            Competitor.is_active == True,
+            InstagramCompetitorProfile.is_latest == True,
+            InstagramCompetitorProfile.engagement_rate.isnot(None),
+        )
+        .scalar()
+    )
+
+    # 4. ENGAGEMENT DIFFERENCE
+
+    engagement_difference = None
+
+    if (
+        our_engagement is not None
+        and competitor_average_engagement is not None
+    ):
+        engagement_difference = (
+            float(our_engagement)
+            - float(competitor_average_engagement)
+        )
+
+  
+    # 5. RECOMMENDATION COUNT
+
+    recommendations_count = 0
+
+    # Competitor comparison recommendations
+    competitor_comparisons = (
+        db.query(CompetitorComparison)
+        .filter(
+            CompetitorComparison.is_latest == True
+        )
+        .all()
+    )
+
+    for report in competitor_comparisons:
+        if isinstance(report.recommendations, list):
+            recommendations_count += len(report.recommendations)
+
+    # Instagram comparison recommendations
+    instagram_comparisons = (
+        db.query(InstagramComparisonReport)
+        .filter(
+            InstagramComparisonReport.is_latest == True
+        )
+        .all()
+    )
+
+    for report in instagram_comparisons:
+
+        if isinstance(report.recommendations, list):
+            recommendations_count += len(report.recommendations)
+
+        if isinstance(report.content_recommendations, list):
+            recommendations_count += len(
+                report.content_recommendations
+            )
+
+    # Google Ads recommendations
+    google_ads_comparisons = (
+        db.query(GoogleAdsComparisonReport)
+        .filter(
+            GoogleAdsComparisonReport.is_latest == True
+        )
+        .all()
+    )
+
+    for report in google_ads_comparisons:
+
+        if isinstance(report.recommendations, list):
+            recommendations_count += len(
+                report.recommendations
+            )
+
+
+    # ==========================================================
+    # RESPONSE
+    # ==========================================================
+
+    return {
+        "total_competitors_tracked": total_competitors,
+
+        "total_reports_generated": total_reports_generated,
+        "recommendations_count": recommendations_count,
+
+        "instagram_engagement": {
+            "our_engagement_rate": (
+                round(float(our_engagement), 2)
+                if our_engagement is not None
+                else None
+            ),
+
+            "competitor_average": (
+                round(float(competitor_average_engagement), 2)
+                if competitor_average_engagement is not None
+                else None
+            ),
+
+            "difference": (
+                round(float(engagement_difference), 2)
+                if engagement_difference is not None
+                else None
+            ),
+        },
+    }
+

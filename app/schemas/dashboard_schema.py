@@ -40,3 +40,14 @@ class CompetitorSnapshotItem(BaseModel):
 class CompetitorSnapshotResponse(BaseModel):
     """What GET /dashboard/competitor-snapshot actually returns."""
     competitors: List[CompetitorSnapshotItem]
+class InstagramEngagementSummary(BaseModel):
+    our_engagement_rate: Optional[float] = None
+    competitor_average: Optional[float] = None
+    difference: Optional[float] = None
+
+
+class DashboardSummaryResponse(BaseModel):
+    total_competitors_tracked: int
+    total_reports_generated: int
+    recommendations_count : int
+    instagram_engagement: InstagramEngagementSummary
